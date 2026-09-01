@@ -119,7 +119,7 @@ class Range {
     debug('hyphen replace', range)
 
     // `> 1.2.3 < 1.2.5` => `>1.2.3 <1.2.5`
-    range = range.replace(re[t.COMPARATORTRIM], comparatorTrimReplace)
+    range = trimComparatorWhitespace(range)
     debug('comparator trim', range)
 
     // `~ 1.2.3` => `~1.2.3`
@@ -228,7 +228,6 @@ const {
   safeRe: re,
   src,
   t,
-  comparatorTrimReplace,
   tildeTrimReplace,
   caretTrimReplace,
 } = require('../internal/re')
@@ -236,6 +235,77 @@ const { FLAG_INCLUDE_PRERELEASE, FLAG_LOOSE } = require('../internal/constants')
 
 // unbounded global build-metadata stripper used by parseRange
 const BUILDSTRIPRE = new RegExp(src[t.BUILD], 'g')
+
+const isVersionPrefix = char =>
+  char === 'v' ||
+  char === '=' ||
+  char === ' '
+
+const isVersionStart = char =>
+  (char >= '0' && char <= '9') ||
+  char === 'x' ||
+  char === 'X' ||
+  char === '*'
+
+// Normalize comparator whitespace without running the unanchored
+// COMPARATORTRIM regex against the full range.
+const trimComparatorWhitespace = range => {
+  const removals = []
+
+  for (let versionStart = 0; versionStart < range.length; versionStart++) {
+    if (!isVersionStart(range[versionStart])) {
+      continue
+    }
+
+    let prefixStart = versionStart
+    while (prefixStart > 0 && isVersionPrefix(range[prefixStart - 1])) {
+      prefixStart--
+    }
+
+    let operatorEnd
+    if (
+      prefixStart > 0 &&
+      (range[prefixStart - 1] === '<' || range[prefixStart - 1] === '>')
+    ) {
+      operatorEnd = prefixStart
+      if (range[operatorEnd] === '=') {
+        operatorEnd++
+      }
+    } else {
+      operatorEnd = prefixStart
+      if (range[operatorEnd] === ' ') {
+        operatorEnd++
+      }
+      if (range[operatorEnd] !== '=') {
+        if (
+          range[prefixStart] !== ' ' ||
+          range[prefixStart + 1] !== ' '
+        ) {
+          continue
+        }
+        operatorEnd = prefixStart + 1
+      } else {
+        operatorEnd++
+      }
+    }
+
+    if (range[operatorEnd] === ' ') {
+      removals.push([operatorEnd, operatorEnd + 1])
+    }
+  }
+
+  if (!removals.length) {
+    return range
+  }
+
+  let result = ''
+  let position = 0
+  for (const [start, end] of removals) {
+    result += range.slice(position, start)
+    position = end
+  }
+  return result + range.slice(position)
+}
 
 const isNullSet = c => c.value === '<0.0.0-0'
 const isAny = c => c.value === ''
